@@ -1,0 +1,302 @@
+Модуль 1
+1. Открыть MySQL Workbench/Подключится 
+2. CREATE SCHEMA Winnie_1;
+3. CREATE TABLE Countries (
+    country_id INT PRIMARY KEY,
+    country_name VARCHAR(100),
+    capital_city VARCHAR(100),
+    latitude DECIMAL(10,6),
+    longitude DECIMAL(10,6)
+);
+
+CREATE TABLE Children (
+    child_id INT PRIMARY KEY,
+    child_name VARCHAR(100),
+    age INT,
+    country_id INT,
+    FOREIGN KEY (country_id) REFERENCES Countries(country_id)
+);
+
+CREATE TABLE Votes (
+    vote_id INT PRIMARY KEY,
+    child_id INT,
+    gift_name VARCHAR(200),
+    FOREIGN KEY (child_id) REFERENCES Children(child_id)
+);
+
+CREATE TABLE Honey_Storages (
+    storage_id INT PRIMARY KEY,
+    city VARCHAR(100),
+    latitude DECIMAL(10,6),
+    longitude DECIMAL(10,6)
+);
+
+CREATE TABLE Honey_Inventory (
+    inventory_id INT PRIMARY KEY AUTO_INCREMENT,
+    storage_id INT,
+    honey_amount INT,
+    FOREIGN KEY (storage_id) REFERENCES Honey_Storages(storage_id)
+);
+
+CREATE TABLE Honey_Deliveries (
+    delivery_id INT PRIMARY KEY,
+    vote_id INT,
+    storage_id INT,
+    status VARCHAR(50),
+    dispatch_date DATE,
+    delivery_date DATE,
+    FOREIGN KEY (vote_id) REFERENCES Votes(vote_id),
+    FOREIGN KEY (storage_id) REFERENCES Honey_Storages(storage_id)
+);
+
+CREATE TABLE Weather (
+    weather_id INT PRIMARY KEY AUTO_INCREMENT,
+    city VARCHAR(100),
+    date DATE,
+    min_temp DECIMAL(5,2)
+);
+4.USE Winnie_1;
+
+-- Индекс для поиска детей по стране
+CREATE INDEX idx_children_country ON Children(country_id);
+
+-- Индекс для поиска голосов по ребёнку
+CREATE INDEX idx_votes_child ON Votes(child_id);
+
+-- Индекс для поиска доставок по голосу
+CREATE INDEX idx_deliveries_vote ON Honey_Deliveries(vote_id);
+
+4.1 -- Посмотреть индексы
+SHOW INDEX FROM Children;
+SHOW INDEX FROM Votes;
+SHOW INDEX FROM Honey_Deliveries;
+
+5. Переформатировать КСВ файлы - экспортировать
+Порядок	Таблица	Зависит от
+1	Countries
+2	Children	
+3	Votes	
+4	Honey_Storages	
+5	Honey_Inventory	
+INSERT INTO Honey_Inventory (storage_id, honey_amount, last_updated) VALUES
+(1, 1558, CURDATE()),
+(2, 1098, CURDATE()),
+(3, 1640, CURDATE());
+6	Honey_Deliveries
+
+6. ER-Диаграмма, database - reverse engineer, скрин
+
+7. Погода
+SELECT country_name, capital_city, latitude, longitude FROM Countries;
+Берешь коорды
+
+потом заходишь на open-meteo.com try api
+
+8.import openmeteo_requests
+import pandas as pd
+import requests_cache
+from retry_requests import retry
+from datetime import datetime, timedelta
+
+cache_session = requests_cache.CachedSession('.cache', expire_after=3600)
+retry_session = retry(cache_session, retries=5, backoff_factor=0.2)
+openmeteo = openmeteo_requests.Client(session=retry_session)
+
+url = "https://api.open-meteo.com/v1/forecast"
+
+cities = {
+    'Москва': {'lat': 55.750556, 'lon': 37.617500},
+    'Пекин': {'lat': 39.904031, 'lon': 116.407531},
+    'Нью-Дели': {'lat': 28.613889, 'lon': 77.208889},
+    'Бразилиа': {'lat': -15.793889, 'lon': -47.882778},
+    'Претория': {'lat': -25.746389, 'lon': 28.188056},
+    'Каир': {'lat': 30.044444, 'lon': 31.235833},
+    'Абу-Даби': {'lat': 24.451111, 'lon': 54.396944},
+    'Аддис-Абеба': {'lat': 9.027222, 'lon': 38.736944},
+    'Джакарта': {'lat': -6.175278, 'lon': 106.826944},
+    'Тегеран': {'lat': 35.688889, 'lon': 51.389722}
+}
+
+start_date = datetime.now().strftime('%Y-%m-%d')
+end_date = (datetime.now() + timedelta(days=7)).strftime('%Y-%m-%d')
+
+for city, coords in cities.items():
+    params = {
+        "latitude": coords['lat'],
+        "longitude": coords['lon'],
+        "daily": "temperature_2m_min",
+        "start_date": start_date,
+        "end_date": end_date,
+        "timezone": "auto"
+    }
+    
+    responses = openmeteo.weather_api(url, params=params)
+    response = responses[0]
+    
+    daily = response.Daily()
+    daily_temperature_2m_min = daily.Variables(0).ValuesAsNumpy()
+    
+    daily_data = {"date": pd.date_range(
+        start=pd.to_datetime(daily.Time(), unit="s", utc=True),
+        end=pd.to_datetime(daily.TimeEnd(), unit="s", utc=True),
+        freq=pd.Timedelta(seconds=daily.Interval()),
+        inclusive="left"
+    )}
+    daily_data["min_temp"] = daily_temperature_2m_min
+    df = pd.DataFrame(data=daily_data)
+    
+    df['date'] = pd.to_datetime(df['date']).dt.strftime('%Y-%m-%d')
+    df['min_temp'] = df['min_temp'].round(1)
+    df.insert(0, 'city', city)
+    
+    df.to_csv(f'weather_{city}.csv', index=False, encoding='utf-8', sep=',')
+
+print("Готово!")
+
+ALTER TABLE Weather MODIFY COLUMN date VARCHAR(20);
+
+Модуль 2
+
+CREATE USER 'WinnieThePooh'@'localhost' IDENTIFIED BY 'pooh123';
+CREATE USER 'Piglet'@'localhost' IDENTIFIED BY 'piglet123';
+CREATE USER 'Rabbit'@'localhost' IDENTIFIED BY 'rabbit123';
+GRANT ALL PRIVILEGES ON Winnie_1.* TO 'WinnieThePooh'@'localhost';
+GRANT SELECT ON Winnie_1.Children TO 'Piglet'@'localhost';
+GRANT SELECT ON Winnie_1.Countries TO 'Piglet'@'localhost';
+GRANT SELECT ON Winnie_1.Votes TO 'Piglet'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON Winnie_1.Honey_Storages TO 'Rabbit'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON Winnie_1.Honey_Inventory TO 'Rabbit'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON Winnie_1.Honey_Deliveries TO 'Rabbit'@'localhost';
+GRANT SELECT ON Winnie_1.Countries TO 'Rabbit'@'localhost';
+FLUSH PRIVILEGES;
+
+Модуль 3
+Запрос 1: Топ-5 стран по голосам + средний возраст + средняя температура
+SELECT 
+    c.country_name,
+    COUNT(v.vote_id) AS total_votes,
+    ROUND(AVG(ch.age), 1) AS avg_age,
+    ROUND(AVG(w.min_temp), 1) AS avg_temperature
+FROM Countries c
+JOIN Children ch ON c.country_id = ch.country_id
+JOIN Votes v ON ch.child_id = v.child_id
+LEFT JOIN Weather w ON c.capital_city = w.city
+GROUP BY c.country_id
+ORDER BY total_votes DESC
+LIMIT 5;
+
+Запрос 2: Страны со средней температурой ниже -5°C и количество голосов
+SELECT 
+    c.country_name,
+    COUNT(v.vote_id) AS total_votes,
+    ROUND(AVG(w.min_temp), 1) AS avg_temperature
+FROM Countries c
+JOIN Children ch ON c.country_id = ch.country_id
+JOIN Votes v ON ch.child_id = v.child_id
+JOIN Weather w ON c.capital_city = w.city
+GROUP BY c.country_id
+HAVING avg_temperature < -5
+ORDER BY total_votes DESC;
+
+
+Запрос 3: Запасы меда на складах и география голосов (радиус 1000 км)
+SELECT 
+    hs.city AS storage_city,
+    hi.honey_amount,
+    COUNT(v.vote_id) AS votes_in_radius
+FROM Honey_Storages hs
+JOIN Honey_Inventory hi ON hs.storage_id = hi.storage_id
+JOIN Honey_Deliveries hd ON hs.storage_id = hd.storage_id
+JOIN Votes v ON hd.vote_id = v.vote_id
+JOIN Children ch ON v.child_id = ch.child_id
+JOIN Countries c ON ch.country_id = c.country_id
+WHERE (
+    6371 * ACOS(
+        SIN(RADIANS(hs.latitude)) * SIN(RADIANS(c.latitude)) +
+        COS(RADIANS(hs.latitude)) * COS(RADIANS(c.latitude)) *
+        COS(RADIANS(c.longitude - hs.longitude))
+    )
+) < 1000
+GROUP BY hs.storage_id
+ORDER BY votes_in_radius DESC;
+
+Запрос 4: Топ-3 подарка в холодных и тёплых странах
+-- Холодные страны (средняя температура < 0)
+SELECT 
+    'Холодные' AS climate_type,
+    v.gift_name,
+    COUNT(*) AS vote_count
+FROM Votes v
+JOIN Children ch ON v.child_id = ch.child_id
+JOIN Countries c ON ch.country_id = c.country_id
+JOIN Weather w ON c.capital_city = w.city
+WHERE w.min_temp < 0
+GROUP BY v.gift_name
+ORDER BY vote_count DESC
+LIMIT 3;
+
+-- Тёплые страны (средняя температура >= 0)
+SELECT 
+    'Тёплые' AS climate_type,
+    v.gift_name,
+    COUNT(*) AS vote_count
+FROM Votes v
+JOIN Children ch ON v.child_id = ch.child_id
+JOIN Countries c ON ch.country_id = c.country_id
+JOIN Weather w ON c.capital_city = w.city
+WHERE w.min_temp >= 0
+GROUP BY v.gift_name
+ORDER BY vote_count DESC
+LIMIT 3;
+
+модуль 4
+Запрос 1: Топ-5 стран по голосам и температуре
+sql
+SELECT 
+    c.country_name,
+    COUNT(v.vote_id) AS total_votes,
+    ROUND(AVG(w.min_temp), 1) AS avg_temperature
+FROM Countries c
+JOIN Children ch ON c.country_id = ch.country_id
+JOIN Votes v ON ch.child_id = v.child_id
+LEFT JOIN Weather w ON c.capital_city = w.city
+GROUP BY c.country_id
+ORDER BY total_votes DESC
+LIMIT 5;
+→ Сохрани как dashboard_top5.csv
+
+Запрос 2: Статус доставки меда
+sql
+SELECT 
+    status,
+    COUNT(*) AS count
+FROM Honey_Deliveries
+GROUP BY status;
+→ Сохрани как dashboard_delivery_status.csv
+
+Запрос 3: Подарки в холодных и тёплых странах
+sql
+SELECT 
+    CASE 
+        WHEN w.min_temp < 0 THEN 'Холодные'
+        ELSE 'Тёплые'
+    END AS climate_type,
+    v.gift_name,
+    COUNT(*) AS vote_count
+FROM Votes v
+JOIN Children ch ON v.child_id = ch.child_id
+JOIN Countries c ON ch.country_id = c.country_id
+JOIN Weather w ON c.capital_city = w.city
+GROUP BY climate_type, v.gift_name
+ORDER BY climate_type, vote_count DESC;
+→ Сохрани как dashboard_gifts_by_climate.csv
+
+
+
+
+
+
+
+
+
+  	
